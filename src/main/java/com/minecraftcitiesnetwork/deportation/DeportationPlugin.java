@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.deportation;
 
 import net.kyori.adventure.util.Ticks;
+import com.minecraftcitiesnetwork.deportation.api.DeportationActions;
 import com.minecraftcitiesnetwork.deportation.api.DeportationApi;
 import com.minecraftcitiesnetwork.deportation.check.CheckDeportCommand;
 import com.minecraftcitiesnetwork.deportation.command.CommandFailures;
@@ -15,6 +16,7 @@ import com.minecraftcitiesnetwork.deportation.deport.BukkitServerActions;
 import com.minecraftcitiesnetwork.deportation.deport.DatabaseSync;
 import com.minecraftcitiesnetwork.deportation.deport.DeportCommand;
 import com.minecraftcitiesnetwork.deportation.deport.DeportationService;
+import com.minecraftcitiesnetwork.deportation.deport.PublishedActions;
 import com.minecraftcitiesnetwork.deportation.deport.PublishedDeportations;
 import com.minecraftcitiesnetwork.deportation.deport.UnDeportCommand;
 import com.minecraftcitiesnetwork.deportation.libertybans.LibertyBansIntegration;
@@ -101,9 +103,11 @@ public final class DeportationPlugin extends JavaPlugin {
         registerListeners(this.service, config, sync);
         startTasks(this.service, config, sync);
         registerCommands(this.service, config, libertyBans, this.executors);
-        // Paper takes it away again when the plugin is disabled.
+        // Paper takes them away again when the plugin is disabled.
         getServer().getServicesManager().register(DeportationApi.class,
                 new PublishedDeportations(this.service::get, Instant::now), this, ServicePriority.Normal);
+        getServer().getServicesManager().register(DeportationActions.class,
+                new PublishedActions(this.service, getLogger()), this, ServicePriority.Normal);
     }
 
     private void disable(@NotNull String reason, @NotNull Exception ex) {

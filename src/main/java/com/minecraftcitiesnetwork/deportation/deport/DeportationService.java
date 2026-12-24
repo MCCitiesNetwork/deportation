@@ -1,5 +1,9 @@
 package com.minecraftcitiesnetwork.deportation.deport;
 
+import com.minecraftcitiesnetwork.deportation.api.ActionResult;
+import com.minecraftcitiesnetwork.deportation.api.ActionResult.Outcome;
+import com.minecraftcitiesnetwork.deportation.api.ActionResult.Warning;
+import com.minecraftcitiesnetwork.deportation.api.DeportationChange;
 import com.minecraftcitiesnetwork.deportation.api.event.PlayerDeportedEvent;
 import com.minecraftcitiesnetwork.deportation.api.event.PlayerUndeportedEvent;
 import com.minecraftcitiesnetwork.deportation.concurrent.Throwables;
@@ -14,6 +18,7 @@ import com.minecraftcitiesnetwork.deportation.deport.DeportationRecords.Turn;
 import com.minecraftcitiesnetwork.deportation.libertybans.DeportationMutes;
 import com.minecraftcitiesnetwork.deportation.libertybans.DeportationMutes.Actor;
 import com.minecraftcitiesnetwork.deportation.libertybans.DeportationMutes.CreateResult;
+import com.minecraftcitiesnetwork.deportation.libertybans.DeportationMutes.UpdateResult;
 import com.minecraftcitiesnetwork.deportation.luckperms.DeportationGroups;
 import com.minecraftcitiesnetwork.deportation.luckperms.DeportationGroups.GroupResult;
 import org.jetbrains.annotations.NotNull;
@@ -23,8 +28,10 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -53,7 +60,8 @@ import java.util.logging.Logger;
  * A change has two halves. The first touches the database, LibertyBans and LuckPerms, on their threads, and
  * {@link #stop} waits for it. The second touches this server, on the main thread. The futures of {@link #deport},
  * {@link #undeport} and {@link #history} complete on the main thread and never exceptionally, so callers can touch
- * Bukkit in a plain {@code thenAccept}.
+ * Bukkit in a plain {@code thenAccept}. Those of {@link #lift} and {@link #change}, which other plugins call, complete
+ * between the halves instead.
  */
 public final class DeportationService {
 
@@ -425,22 +433,220 @@ public final class DeportationService {
                 // the row does the rest, once.
                 return turn.read().thenApply(latest -> () -> notDeported(latest));
             }
-            // Neither needs the other, and neither can fail the release: the row is already gone.
-            return leaveGroup(previous).thenCombine(endMute(previous.uuid(), previous.libertyBansPunishmentId()),
-                    (groupWarnings, muteWarnings) -> () -> {
-                        this.logger.info("Released " + previous.uuid() + " (" + previous.playerName() + "): " + event);
+            return release(previous, cause).thenApply(released -> () -> {
+                released.afterwards().run();
+                return new UndeportResult.Success(released.warnings());
+            });
+        });
+    }
+
+    /**
+     * What is left of a release once the row is gone.
+     *
+     * @param afterwards for the main thread
+     */
+    private record Released(@NotNull List<DeportWarning> warnings, @NotNull Runnable afterwards) {
+    }
+
+    private @NotNull CompletableFuture<Released> release(@NotNull DeportedPlayer previous,
+                                                         @NotNull UndeportCause cause) {
+        // Neither needs the other, and neither can fail the release: the row is already gone.
+        return leaveGroup(previous).thenCombine(endMute(previous.uuid(), previous.libertyBansPunishmentId()),
+                (groupWarnings, muteWarnings) -> {
+                    List<DeportWarning> warnings = new ArrayList<>(groupWarnings);
+                    warnings.addAll(muteWarnings);
+                    return new Released(warnings, () -> {
+                        this.logger.info("Released " + previous.uuid() + " (" + previous.playerName() + "): "
+                                + (cause.manual() ? HistoryEventType.UNDEPORT : HistoryEventType.EXPIRE));
                         runConfiguredCommands(this.settings.get().undeportCommands(), previous.playerName());
                         this.server.callEvent(released(previous, cause));
-                        List<DeportWarning> warnings = new ArrayList<>(groupWarnings);
-                        warnings.addAll(muteWarnings);
-                        return new UndeportResult.Success(warnings);
                     });
-        });
+                });
     }
 
     private @NotNull UndeportResult notDeported(@NotNull Reading reading) {
         announce(reading);
         return new UndeportResult.NotDeported();
+    }
+
+    // ----------------------------------------------------------------------------------------
+    // Actions of other plugins
+    // ----------------------------------------------------------------------------------------
+
+    /**
+     * How an action ended, known before the main thread has done its part.
+     *
+     * @param afterwards for the main thread
+     */
+    private record Settled(@NotNull ActionResult result, @NotNull Runnable afterwards) {
+    }
+
+    @FunctionalInterface
+    private interface Action {
+        @NotNull CompletableFuture<Settled> apply(@NotNull Turn turn, @NotNull Reading reading);
+    }
+
+    /**
+     * Runs one action in the player's turn. Unlike {@link #turn}, it answers after the first half, so that a caller which
+     * the main thread waits for still gets its answer. The turn itself lasts until the second half is done.
+     *
+     * @param verb completes the log line "Failed to ... (uuid)"
+     */
+    private @NotNull CompletableFuture<ActionResult> act(@NotNull UUID uuid, @NotNull String verb,
+                                                         @NotNull Action action) {
+        CompletableFuture<ActionResult> answer = new CompletableFuture<>();
+        this.records.inTurn(uuid, turn -> this.changes
+                .start(() -> turn.read().thenCompose(reading -> action.apply(turn, reading)
+                        .exceptionally(ex -> {
+                            logFailure(verb, uuid, ex);
+                            return new Settled(result(Outcome.FAILED), () -> announce(reading));
+                        })))
+                .whenComplete((settled, ex) -> {
+                    ActionResult result = ex == null ? settled.result() : result(Outcome.FAILED);
+                    // On a thread of nobody's: what the caller does next must not hold up LibertyBans or the database.
+                    answer.completeAsync(() -> result);
+                })
+                .thenAcceptAsync(settled -> settled.afterwards().run(), this.mainThreadExecutor)
+                .exceptionally(ex -> {
+                    logFailure(verb, uuid, ex);
+                    return null;
+                }));
+        return answer;
+    }
+
+    private static @NotNull ActionResult result(@NotNull Outcome outcome, @NotNull Warning... warnings) {
+        return new ActionResult(outcome, Set.of(warnings));
+    }
+
+    /** @return why {@code row} is not the deportation that {@code muteId} records, or {@code null} when it is */
+    private static @Nullable Outcome mismatch(@Nullable DeportedPlayer row, long muteId) {
+        if (row == null) {
+            return Outcome.NOT_DEPORTED;
+        }
+        if (row.libertyBansPunishmentId() == null) {
+            return Outcome.MUTE_UNKNOWN;
+        }
+        return row.libertyBansPunishmentId() == muteId ? null : Outcome.OTHER_DEPORTATION;
+    }
+
+    private @NotNull Settled refused(@NotNull Outcome outcome, @NotNull Reading reading) {
+        return new Settled(result(outcome), () -> announce(reading));
+    }
+
+    /**
+     * Releases one particular deportation, as {@link #undeport} does. Any thread. The future completes on any thread, as
+     * soon as the first half is done, and never exceptionally.
+     *
+     * @param muteId   the mute that has to record it
+     * @param operator who is lifting it, or {@code null} when they have no known account
+     */
+    public @NotNull CompletableFuture<ActionResult> lift(@NotNull UUID uuid, long muteId, @Nullable UUID operator) {
+        Objects.requireNonNull(uuid, "uuid");
+        return act(uuid, "lift the deportation of", (turn, reading) -> {
+            DeportedPlayer previous = reading.stored();
+            Outcome mismatch = mismatch(previous, muteId);
+            if (mismatch != null) {
+                return CompletableFuture.completedFuture(refused(mismatch, reading));
+            }
+            return turn.lift(previous, operator).thenCompose(lifted -> {
+                if (!lifted) {
+                    return turn.read().thenApply(latest -> replaced(latest, muteId));
+                }
+                return release(previous, new UndeportCause.Manual(operator)).thenApply(released ->
+                        new Settled(new ActionResult(Outcome.DONE, published(released.warnings())),
+                                released.afterwards()));
+            });
+        });
+    }
+
+    /** Another server was faster. If it even put the same deportation back, the caller has to look again. */
+    private @NotNull Settled replaced(@NotNull Reading latest, long muteId) {
+        return refused(Objects.requireNonNullElse(mismatch(latest.stored(), muteId), Outcome.FAILED), latest);
+    }
+
+    private static @NotNull Set<Warning> published(@NotNull List<DeportWarning> warnings) {
+        Set<Warning> published = EnumSet.noneOf(Warning.class);
+        for (DeportWarning warning : warnings) {
+            switch (warning) {
+                case DeportWarning.MuteNotEnded ignored -> published.add(Warning.MUTE_NOT_ENDED);
+                case DeportWarning.GroupNotRemoved ignored -> published.add(Warning.GROUP_NOT_REMOVED);
+                default -> throw new IllegalArgumentException("Not a warning about a release: " + warning);
+            }
+        }
+        return published;
+    }
+
+    /**
+     * Changes the reason, the end or both of one particular deportation. Never creates a deportation or a mute. Any
+     * thread; the future is like that of {@link #lift}.
+     *
+     * <p>The row is written before the mute, the other way round from {@link #deport}: there is no new id to store, and a
+     * row that cannot be written then leaves the mute as it was.
+     *
+     * @param muteId   the mute that has to record it
+     * @param operator who is changing it, or {@code null} when they have no known account
+     */
+    public @NotNull CompletableFuture<ActionResult> change(@NotNull UUID uuid, long muteId,
+                                                           @NotNull DeportationChange change,
+                                                           @Nullable UUID operator) {
+        Objects.requireNonNull(uuid, "uuid");
+        Objects.requireNonNull(change, "change");
+        return act(uuid, "change the deportation of", (turn, reading) -> {
+            Instant now = Instant.now();
+            Outcome refusal = refusal(reading.stored(), muteId, change, now);
+            if (refusal != null) {
+                return CompletableFuture.completedFuture(refused(refusal, reading));
+            }
+            return this.mutes.stateOf(uuid, muteId).thenCompose(state -> switch (state) {
+                case ACTIVE -> performChange(turn, reading, muteId, change, operator, now);
+                case NOT_ACTIVE -> CompletableFuture.completedFuture(refused(Outcome.MUTE_NOT_ACTIVE, reading));
+                case UNKNOWN -> CompletableFuture.completedFuture(refused(Outcome.FAILED, reading));
+            });
+        });
+    }
+
+    /** @return why {@code row} cannot be changed like that, or {@code null} when it can */
+    private static @Nullable Outcome refusal(@Nullable DeportedPlayer row, long muteId,
+                                             @NotNull DeportationChange change, @NotNull Instant now) {
+        if (row != null && row.isExpired(now)) {
+            return Outcome.NOT_DEPORTED;
+        }
+        Outcome mismatch = mismatch(row, muteId);
+        if (mismatch != null) {
+            return mismatch;
+        }
+        return changed(row, change).isExpired(now) ? Outcome.RELEASE_PASSED : null;
+    }
+
+    private static @NotNull DeportedPlayer changed(@NotNull DeportedPlayer row, @NotNull DeportationChange change) {
+        return new DeportedPlayer(row.uuid(), row.playerName(),
+                change.reason() == null ? row.reason() : change.reason(),
+                change.release() == null ? row.releaseAt() : change.release().at(),
+                row.libertyBansPunishmentId(), row.createdAt(), row.group());
+    }
+
+    private @NotNull CompletableFuture<Settled> performChange(@NotNull Turn turn, @NotNull Reading reading, long muteId,
+                                                              @NotNull DeportationChange change,
+                                                              @Nullable UUID operator, @NotNull Instant now) {
+        return turn.change(row -> refusal(row, muteId, change, now) == null ? changed(row, change) : row, operator)
+                .thenCompose(stored -> {
+                    if (refusal(stored, muteId, change, now) != null) {
+                        return turn.read().thenApply(latest -> replaced(latest, muteId));
+                    }
+                    return this.mutes.updateDeportationMute(stored.uuid(), muteId, stored.reason(), stored.releaseAt())
+                            .thenApply(mute -> new Settled(mute == UpdateResult.UPDATED
+                                    ? result(Outcome.DONE) : result(Outcome.DONE, Warning.MUTE_NOT_UPDATED),
+                                    () -> announceChange(reading, stored)));
+                });
+    }
+
+    /** Main thread only. */
+    private void announceChange(@NotNull Reading before, @NotNull DeportedPlayer stored) {
+        if (stored.equals(before.stored())) {
+            announce(before);
+        } else {
+            this.server.callEvent(new PlayerDeportedEvent(stored.published(), true));
+        }
     }
 
     // ----------------------------------------------------------------------------------------

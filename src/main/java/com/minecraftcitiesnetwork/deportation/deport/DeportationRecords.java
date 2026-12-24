@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -153,6 +154,39 @@ final class DeportationRecords {
                     DeportationRecords.this.copy.remove(this.uuid);
                 }
                 return deleted;
+            });
+        }
+
+        /**
+         * Ends the deportation if it is still recorded by the same mute.
+         *
+         * @param record this player's, with a mute
+         * @return {@code false} when it is not; nothing has changed in that case
+         */
+        @NotNull CompletableFuture<Boolean> lift(@NotNull DeportedPlayer record, @Nullable UUID operator) {
+            return onDatabase(() -> {
+                boolean lifted = DeportationRecords.this.store.liftWithHistory(record, operator);
+                if (lifted) {
+                    DeportationRecords.this.copy.remove(this.uuid);
+                }
+                return lifted;
+            });
+        }
+
+        /**
+         * @param change turns what is stored at that moment into what is to be stored
+         * @return the row as it now stands, or {@code null} when there is none
+         */
+        @NotNull CompletableFuture<@Nullable DeportedPlayer> change(@NotNull UnaryOperator<DeportedPlayer> change,
+                                                                    @Nullable UUID operator) {
+            return onDatabase(() -> {
+                DeportedPlayer changed = DeportationRecords.this.store.changeWithHistory(this.uuid, change, operator);
+                if (changed == null) {
+                    DeportationRecords.this.copy.remove(this.uuid);
+                } else {
+                    DeportationRecords.this.copy.put(this.uuid, changed);
+                }
+                return changed;
             });
         }
     }
