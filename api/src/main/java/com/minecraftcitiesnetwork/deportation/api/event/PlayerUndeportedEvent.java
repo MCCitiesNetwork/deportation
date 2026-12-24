@@ -49,7 +49,10 @@ public class PlayerUndeportedEvent extends Event {
         return this.expired;
     }
 
-    /** @return the staff member who lifted it, or {@code null} for the console, and always for an expiry */
+    /**
+     * @return the staff member who lifted it, or {@code null} for the console, for somebody whose Minecraft account is
+     *         not known, and always for an expiry
+     */
     public @Nullable UUID operator() {
         return this.operator;
     }
