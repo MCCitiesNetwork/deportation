@@ -88,6 +88,8 @@ public final class ProbePlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+        // The bots join in a flat world, where slimes would hurt them before a test begins.
+        getServer().getWorlds().forEach(world -> world.setSpawnFlags(false, false));
         // The group the shipped config names. A new server has only LuckPerms' default group.
         Bukkit.getServicesManager().load(LuckPerms.class).getGroupManager()
                 .createAndLoadGroup(DeportationSettings.DEFAULT_GROUP).join();

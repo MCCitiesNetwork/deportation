@@ -58,4 +58,4 @@ new `DeportationNotificationListenerTest`, `DeportationSettingsTest`.
 `shared-database.spec.ts`, `README.md`, `CLAUDE.md` (not tracked), `gradle.properties`.
 
 - [x] `./gradlew build`
-- [ ] `./gradlew :e2e:plugwrightTest -PacceptMinecraftEula=true`, once the owner accepts the Minecraft EULA for the run
+- [x] `./gradlew :e2e:plugwrightTest -PacceptMinecraftEula=true`, once the owner accepts the Minecraft EULA for the run
