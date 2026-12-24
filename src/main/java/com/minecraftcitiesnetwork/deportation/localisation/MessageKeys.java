@@ -24,6 +24,7 @@ public final class MessageKeys {
     public static final String PLAYER_NOT_FOUND = "player-not-found";
     public static final String PLAYER_DEPORTED = "player-deported";
     public static final String PLAYER_DEPORTED_NOTIFICATION = "player-deported-notification";
+    public static final String DEPORTATION_CHANGED_NOTIFICATION = "deportation-changed-notification";
     public static final String STAFF_DEPORTATION_NOTIFICATION = "staff-deportation-notification";
     public static final String PLAYER_NOT_DEPORTED = "player-not-deported";
     public static final String PLAYER_UNDEPORTED = "player-undeported";

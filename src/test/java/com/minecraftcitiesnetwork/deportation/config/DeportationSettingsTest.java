@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.deportation.config;
 
+import com.minecraftcitiesnetwork.deportation.restriction.AllowedCommands;
 import com.minecraftcitiesnetwork.deportation.restriction.Restriction;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
@@ -70,6 +71,12 @@ class DeportationSettingsTest {
             DeportationSettings loaded =
                     Assertions.assertDoesNotThrow(() -> ShippedFiles.load("config.yml").get(DeportationSettings.class));
             Assertions.assertEquals(DeportationSettings.defaults(), loaded);
+        }
+
+        @Test
+        @DisplayName("a deported player may link their account, which an appeal needs")
+        void linkingIsAllowed() {
+            Assertions.assertTrue(AllowedCommands.allows(DeportationSettings.defaults().allowedCommands(), "/link"));
         }
 
         @Test

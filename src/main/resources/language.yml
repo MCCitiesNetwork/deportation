@@ -22,6 +22,8 @@ invalid-time-format: "<red>Invalid time format. Use formats like: 1m, 5m, 1h, 1d
 player-not-found: "<red>The player <player> was not found."
 player-deported: "<green>You successfully deported the player <player> with the reason: <reason> for <time>."
 player-deported-notification: "<red>You have been deported for: <reason>. Time remaining: <time>"
+# Sent instead of the one above when the reason or the time of a deportation is changed.
+deportation-changed-notification: "<yellow>Your deportation was changed. Reason: <reason>. Time remaining: <time>"
 staff-deportation-notification: "<green><player> was deported by <sender> for: <reason> (<time>)"
 player-not-deported: "<red>The player <player> was not deported."
 player-undeported: "<green>You successfully undeported the player <player>!"

@@ -137,7 +137,7 @@ public final class DeportationPlugin extends JavaPlugin {
                 sync,
                 new VisibilityListener(this),
                 new DeportedJoinListener(this, config::settings, service, getLogger()),
-                new DeportationNotificationListener(config.messages()))) {
+                new DeportationNotificationListener(config.messages(), getServer()::getPlayer))) {
             getServer().getPluginManager().registerEvents(listener, this);
         }
     }

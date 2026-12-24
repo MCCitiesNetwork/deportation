@@ -43,7 +43,7 @@ public record DeportationSettings(@Setting("reminder-ticks") int reminderTicks,
     public static final int DEFAULT_REMINDER_TICKS = 6000;
 
     public static final String DEFAULT_GROUP = "deported";
-    public static final List<String> DEFAULT_ALLOWED_COMMANDS = List.of("/history", "/register");
+    public static final List<String> DEFAULT_ALLOWED_COMMANDS = List.of("/history", "/register", "/link");
     public static final String DEFAULT_JOIN_WORLD = "world";
 
     public DeportationSettings {

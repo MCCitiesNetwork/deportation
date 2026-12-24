@@ -37,6 +37,7 @@ deportation-group: "deported"
 allowed-commands:
   - "/history"
   - "/register"
+  - "/link"
 
 # Console commands to run when a player is deported, and again when the reason or time is changed, and when
 # they are released. Supports %player%.
