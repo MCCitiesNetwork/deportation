@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.deportation.data;
 
 import com.minecraftcitiesnetwork.deportation.CapturingLogger;
+import com.minecraftcitiesnetwork.deportation.concurrent.Async;
 import com.minecraftcitiesnetwork.deportation.data.maria.AbstractDatabaseTest;
 import com.minecraftcitiesnetwork.deportation.data.maria.MariaDatabase;
 import org.jetbrains.annotations.NotNull;
@@ -11,13 +12,19 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.TimeZone;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 
 class DeportationRepositoryTest extends AbstractDatabaseTest {
@@ -140,6 +147,107 @@ class DeportationRepositoryTest extends AbstractDatabaseTest {
 
         Assertions.assertTrue(repository.deleteWithHistory(extended, HistoryEventType.EXPIRE, null));
         Assertions.assertNull(repository.find(PLAYER));
+    }
+
+    private static @NotNull DeportedPlayer withReason(@NotNull DeportedPlayer row, @NotNull String reason) {
+        return new DeportedPlayer(row.uuid(), row.playerName(), reason, row.releaseAt(), row.libertyBansPunishmentId(),
+                row.createdAt(), row.group());
+    }
+
+    private static @NotNull List<HistoryEventType> events() throws SQLException {
+        return repository.historyFor(PLAYER, 10).stream().map(DeportationHistoryEntry::eventType).toList();
+    }
+
+    @Test
+    void aLiftEndsTheDeportationWithTheSameMute() throws SQLException {
+        DeportedPlayer record = deported("griefing", null, 7L, now());
+        repository.saveWithHistory(record, HistoryEventType.DEPORT, null);
+
+        Assertions.assertTrue(repository.liftWithHistory(record, STAFF));
+
+        Assertions.assertNull(repository.find(PLAYER));
+        Assertions.assertEquals(List.of(HistoryEventType.UNDEPORT, HistoryEventType.DEPORT), events());
+        Assertions.assertEquals(STAFF, repository.historyFor(PLAYER, 1).getFirst().operatorUuid());
+    }
+
+    @Test
+    void aLiftLeavesADeportationWithAnotherMuteOrNone() throws SQLException {
+        DeportedPlayer read = deported("griefing", null, 7L, now());
+        for (Long current : new Long[]{8L, null}) {
+            DeportedPlayer replaced = deported("again", null, current, now());
+            execute(SCHEMA, "DELETE FROM deported_players");
+            repository.saveWithHistory(replaced, HistoryEventType.DEPORT, null);
+
+            Assertions.assertFalse(repository.liftWithHistory(read, STAFF));
+
+            Assertions.assertEquals(replaced, repository.find(PLAYER));
+        }
+        Assertions.assertEquals(List.of(HistoryEventType.DEPORT, HistoryEventType.DEPORT), events());
+    }
+
+    @Test
+    void aChangeStartsFromWhatIsStoredAndIsRecorded() throws SQLException {
+        DeportedPlayer stored = deported("first", Instant.ofEpochMilli(1_900_000_000_123L), 7L, now());
+        repository.saveWithHistory(stored, HistoryEventType.DEPORT, null);
+
+        DeportedPlayer changed = repository.changeWithHistory(PLAYER, row -> withReason(row, "second"), STAFF);
+
+        Assertions.assertEquals(withReason(stored, "second"), changed);
+        Assertions.assertEquals(changed, repository.find(PLAYER));
+        DeportationHistoryEntry latest = repository.historyFor(PLAYER, 1).getFirst();
+        Assertions.assertEquals(HistoryEventType.AMEND, latest.eventType());
+        Assertions.assertEquals("second", latest.reason());
+        Assertions.assertEquals(STAFF, latest.operatorUuid());
+    }
+
+    @Test
+    void aChangeToTheSameWritesNothing() throws SQLException {
+        DeportedPlayer stored = deported("first", null, 7L, now());
+        repository.saveWithHistory(stored, HistoryEventType.DEPORT, null);
+
+        Assertions.assertEquals(stored, repository.changeWithHistory(PLAYER, row -> row, STAFF));
+
+        Assertions.assertEquals(List.of(HistoryEventType.DEPORT), events());
+    }
+
+    @Test
+    void aChangeCreatesNoDeportation() throws SQLException {
+        Assertions.assertNull(repository.changeWithHistory(PLAYER, row -> withReason(row, "second"), STAFF));
+
+        Assertions.assertNull(repository.find(PLAYER));
+        Assertions.assertEquals(List.of(), events());
+    }
+
+    @Test
+    void aChangeWaitsForAReleaseInProgressOnAnotherServerAndDoesNotUndoIt() throws Exception {
+        repository.saveWithHistory(deported("first", null, 7L, now()), HistoryEventType.DEPORT, null);
+        try (Connection other = connect(SCHEMA); Statement statement = other.createStatement()) {
+            other.setAutoCommit(false);
+            statement.execute("DELETE FROM deported_players");
+            CompletableFuture<DeportedPlayer> change = Async.call(
+                    () -> repository.changeWithHistory(PLAYER, row -> withReason(row, "second"), STAFF),
+                    ForkJoinPool.commonPool());
+            Assertions.assertThrows(TimeoutException.class, () -> change.get(500, TimeUnit.MILLISECONDS));
+
+            other.commit();
+
+            Assertions.assertNull(change.get(10, TimeUnit.SECONDS));
+        }
+        Assertions.assertNull(repository.find(PLAYER));
+    }
+
+    @Test
+    void aChangeWhoseHistoryCannotBeWrittenIsRolledBack() throws SQLException {
+        DeportedPlayer stored = deported("first", null, 7L, now());
+        repository.saveWithHistory(stored, HistoryEventType.DEPORT, null);
+        execute(SCHEMA, "RENAME TABLE deportation_history TO deportation_history_hidden");
+        try {
+            Assertions.assertThrows(SQLException.class,
+                    () -> repository.changeWithHistory(PLAYER, row -> withReason(row, "second"), STAFF));
+            Assertions.assertEquals(stored, repository.find(PLAYER));
+        } finally {
+            execute(SCHEMA, "RENAME TABLE deportation_history_hidden TO deportation_history");
+        }
     }
 
     @Test

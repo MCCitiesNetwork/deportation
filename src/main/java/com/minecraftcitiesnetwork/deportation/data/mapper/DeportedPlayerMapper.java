@@ -17,6 +17,9 @@ public interface DeportedPlayerMapper {
     /** @return this player's row, or {@code null} when there is none */
     @Nullable DeportedPlayer selectByUuid(@NotNull UUID uuid);
 
+    /** Like {@link #selectByUuid}, and nobody else can write the row until the transaction ends. */
+    @Nullable DeportedPlayer selectForUpdate(@NotNull UUID uuid);
+
     /** @return the uuid values of the rows that {@link #selectAll()} leaves out */
     @NotNull List<String> selectMalformedUuids();
 
@@ -25,6 +28,9 @@ public interface DeportedPlayerMapper {
 
     /** @return the number of rows deleted: 0 when the player was not deported */
     int deleteByUuid(@NotNull UUID uuid);
+
+    /** @return the number of rows deleted: 0 when the deportation is gone or is recorded by another mute, or none */
+    int deleteWithMute(@NotNull UUID uuid, long muteId);
 
     /**
      * Deletes the row if it still ends at {@code releaseAt}.

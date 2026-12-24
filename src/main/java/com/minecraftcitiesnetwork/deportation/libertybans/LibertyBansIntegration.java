@@ -2,7 +2,6 @@ package com.minecraftcitiesnetwork.deportation.libertybans;
 
 import com.minecraftcitiesnetwork.deportation.IntegrationUnavailableException;
 import com.minecraftcitiesnetwork.deportation.concurrent.Throwables;
-import com.minecraftcitiesnetwork.deportation.duration.UtcTimestamp;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import space.arim.libertybans.api.ConsoleOperator;
@@ -28,7 +27,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -59,7 +57,8 @@ public final class LibertyBansIntegration implements DeportationMutes, LinkedAcc
     private final LibertyBans api;
     private final Logger logger;
 
-    private LibertyBansIntegration(@NotNull LibertyBans api, @NotNull Logger logger) {
+    /** For {@link #connect}, and for tests. */
+    LibertyBansIntegration(@NotNull LibertyBans api, @NotNull Logger logger) {
         this.api = api;
         this.logger = logger;
     }
@@ -139,7 +138,7 @@ public final class LibertyBansIntegration implements DeportationMutes, LinkedAcc
                 .type(PunishmentType.MUTE)
                 .victim(PlayerVictim.of(victim))
                 .operator(operator(actor))
-                .reason(deportationReason(reason, releaseAt))
+                .reason(MuteText.deportation(reason, releaseAt))
                 .duration(toDuration(releaseAt))
                 .build()
                 .enactPunishment()
@@ -161,9 +160,21 @@ public final class LibertyBansIntegration implements DeportationMutes, LinkedAcc
                                                                           @Nullable Instant releaseAt) {
         Objects.requireNonNull(victim, "victim");
         Objects.requireNonNull(reason, "reason");
-        return modifyOwnedMute(victim, punishmentId, ignored -> deportationReason(reason, releaseAt),
-                releaseAt == null ? Punishment.PERMANENT_END_DATE : releaseAt)
-                .thenApply(modified -> modified.isPresent() ? UpdateResult.UPDATED : UpdateResult.NOT_FOUND)
+        String text = MuteText.deportation(reason, releaseAt);
+        Instant endsAt = releaseAt == null ? Punishment.PERMANENT_END_DATE : releaseAt;
+        return ownedMute(victim, punishmentId)
+                .thenCompose(found -> {
+                    // LibertyBans shows the player their mute again after an edit, so none is made for nothing.
+                    if (found.isEmpty() || (found.get().getReason().equals(text)
+                            && found.get().getEndDateSeconds() == endsAt.getEpochSecond())) {
+                        return CompletableFuture.completedFuture(found);
+                    }
+                    return found.get().modifyPunishment(editor -> {
+                        editor.setReason(text);
+                        editor.setEndDate(endsAt);
+                    }).toCompletableFuture();
+                })
+                .thenApply(mute -> mute.isPresent() ? UpdateResult.UPDATED : UpdateResult.NOT_FOUND)
                 .exceptionally(ex -> {
                     logFailure(ex, "Could not update deportation mute #" + punishmentId + " for " + victim);
                     return UpdateResult.ERROR;
@@ -179,11 +190,11 @@ public final class LibertyBansIntegration implements DeportationMutes, LinkedAcc
     @Override
     public @NotNull CompletableFuture<Boolean> endDeportationMute(@NotNull UUID victim, long punishmentId) {
         Objects.requireNonNull(victim, "victim");
-        return modifyOwnedMute(victim, punishmentId,
-                current -> current + " - Completed " + UtcTimestamp.format(Instant.now()), null)
-                .thenCompose(modified -> modified.isPresent()
-                        ? modified.get().undoPunishment().toCompletableFuture()
-                        : CompletableFuture.completedFuture(false))
+        return ownedMute(victim, punishmentId)
+                .thenCompose(found -> found.isEmpty()
+                        ? CompletableFuture.completedFuture(false)
+                        : markCompleted(found.get())
+                                .thenCompose(mute -> mute.undoPunishment().toCompletableFuture()))
                 // False only says that there was nothing left to undo.
                 .thenApply(ignored -> true)
                 .exceptionally(ex -> {
@@ -192,34 +203,53 @@ public final class LibertyBansIntegration implements DeportationMutes, LinkedAcc
                 });
     }
 
+    /** @return the mute to undo: the edited one, or the same when its reason is left as it is. Never fails. */
+    private @NotNull CompletableFuture<Punishment> markCompleted(@NotNull Punishment mute) {
+        String text = MuteText.completed(mute.getReason(), Instant.now());
+        if (text.equals(mute.getReason())) {
+            return CompletableFuture.completedFuture(mute);
+        }
+        return CompletableFuture.completedFuture(mute)
+                .thenCompose(current -> current.modifyPunishment(editor -> editor.setReason(text))
+                        .toCompletableFuture())
+                .handle((edited, ex) -> {
+                    if (ex != null) {
+                        // The wording is for the record. A released player must not stay muted for it.
+                        this.logger.log(Level.WARNING, "Could not note the end of deportation mute #"
+                                + mute.getIdentifier() + " in its reason. It is undone all the same.",
+                                Throwables.unwrap(ex));
+                        return mute;
+                    }
+                    return edited.orElse(mute);
+                });
+    }
+
     /**
-     * Edits the mute stored for a deportation, after checking that it is active and belongs to the player.
+     * Finds the mute stored for a deportation, if it is active.
      *
-     * @param reason turns the current reason into the new one
-     * @param endsAt the new end date, or {@code null} to keep the current one
-     * @return the edited mute, which replaces the old instance, or empty when there is none to edit
+     * @return empty when it is not active; fails when it is on somebody else
      */
-    private @NotNull CompletableFuture<Optional<Punishment>> modifyOwnedMute(
-            @NotNull UUID victim, long punishmentId, @NotNull Function<String, String> reason,
-            @Nullable Instant endsAt) {
+    private @NotNull CompletableFuture<Optional<Punishment>> ownedMute(@NotNull UUID victim, long punishmentId) {
         return this.api.getSelector()
                 .getActivePunishmentByIdAndType(punishmentId, PunishmentType.MUTE)
                 .toCompletableFuture()
-                .thenCompose(found -> {
-                    if (found.isEmpty()) {
-                        return CompletableFuture.completedFuture(Optional.<Punishment>empty());
-                    }
-                    Punishment mute = found.get();
-                    if (!mute.getVictim().equals(PlayerVictim.of(victim))) {
+                .thenApply(found -> {
+                    if (found.isPresent() && !found.get().getVictim().equals(PlayerVictim.of(victim))) {
                         throw new IllegalStateException("Punishment " + punishmentId + " belongs to "
-                                + mute.getVictim() + ", so it is left alone");
+                                + found.get().getVictim() + ", so it is left alone");
                     }
-                    return mute.modifyPunishment(editor -> {
-                        editor.setReason(reason.apply(mute.getReason()));
-                        if (endsAt != null) {
-                            editor.setEndDate(endsAt);
-                        }
-                    }).toCompletableFuture();
+                    return found;
+                });
+    }
+
+    @Override
+    public @NotNull CompletableFuture<MuteState> stateOf(@NotNull UUID victim, long punishmentId) {
+        Objects.requireNonNull(victim, "victim");
+        return ownedMute(victim, punishmentId)
+                .thenApply(found -> found.isPresent() ? MuteState.ACTIVE : MuteState.NOT_ACTIVE)
+                .exceptionally(ex -> {
+                    logFailure(ex, "Could not look up deportation mute #" + punishmentId + " for " + victim);
+                    return MuteState.UNKNOWN;
                 });
     }
 
@@ -257,11 +287,6 @@ public final class LibertyBansIntegration implements DeportationMutes, LinkedAcc
                         .filter(account -> account.uuid().equals(subject))
                         .max(Comparator.comparing(KnownAccount::recorded))
                         .map(KnownAccount::address));
-    }
-
-    private static @NotNull String deportationReason(@NotNull String reason, @Nullable Instant releaseAt) {
-        return "Deportation: " + reason + " (Expiry: "
-                + (releaseAt == null ? "None" : UtcTimestamp.format(releaseAt)) + ")";
     }
 
     private static @NotNull Duration toDuration(@Nullable Instant releaseAt) {

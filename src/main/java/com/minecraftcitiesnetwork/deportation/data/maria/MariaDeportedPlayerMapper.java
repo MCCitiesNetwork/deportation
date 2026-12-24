@@ -56,6 +56,11 @@ public interface MariaDeportedPlayerMapper extends DeportedPlayerMapper {
     @Nullable DeportedPlayer selectByUuid(@Param("uuid") @NotNull UUID uuid);
 
     @Override
+    @Select({SELECT_DEPORTED_PLAYER, "WHERE uuid = #{uuid} FOR UPDATE"})
+    @ResultMap("deportedPlayer")
+    @Nullable DeportedPlayer selectForUpdate(@Param("uuid") @NotNull UUID uuid);
+
+    @Override
     @Select("SELECT uuid FROM deported_players WHERE uuid NOT REGEXP " + UUID_PATTERN)
     @NotNull List<String> selectMalformedUuids();
 
@@ -86,6 +91,14 @@ public interface MariaDeportedPlayerMapper extends DeportedPlayerMapper {
             WHERE uuid = #{uuid}
             """)
     int deleteByUuid(@Param("uuid") @NotNull UUID uuid);
+
+    @Override
+    @Delete("""
+            DELETE FROM deported_players
+            WHERE uuid = #{uuid}
+              AND libertybans_punishment_id = #{muteId}
+            """)
+    int deleteWithMute(@Param("uuid") @NotNull UUID uuid, @Param("muteId") long muteId);
 
     @Override
     @Delete("""

@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
 
 /**
@@ -81,6 +82,39 @@ public final class DeportationRepository implements DeportationStore, AutoClosea
             session.history().insert(previous, type, operatorUuid);
             session.session().commit();
             return true;
+        });
+    }
+
+    @Override
+    public boolean liftWithHistory(@NotNull DeportedPlayer previous, @Nullable UUID operatorUuid)
+            throws SQLException {
+        long muteId = Objects.requireNonNull(previous.libertyBansPunishmentId(), "libertyBansPunishmentId");
+        return run(this.database::writeSession, session -> {
+            if (session.deportedPlayers().deleteWithMute(previous.uuid(), muteId) == 0) {
+                return false;
+            }
+            session.history().insert(previous, HistoryEventType.UNDEPORT, operatorUuid);
+            session.session().commit();
+            return true;
+        });
+    }
+
+    @Override
+    public @Nullable DeportedPlayer changeWithHistory(@NotNull UUID uuid,
+                                                      @NotNull UnaryOperator<DeportedPlayer> change,
+                                                      @Nullable UUID operatorUuid) throws SQLException {
+        return run(this.database::writeSession, session -> {
+            DeportedPlayer stored = session.deportedPlayers().selectForUpdate(uuid);
+            if (stored == null) {
+                return null;
+            }
+            DeportedPlayer changed = change.apply(stored);
+            if (!changed.equals(stored)) {
+                session.deportedPlayers().upsert(changed);
+                session.history().insert(changed, HistoryEventType.AMEND, operatorUuid);
+                session.session().commit();
+            }
+            return changed;
         });
     }
 

@@ -43,6 +43,14 @@ public interface DeportationMutes {
                                                                    @Nullable Instant releaseAt);
 
     /**
+     * Asks LibertyBans whether the mute is in force, and changes nothing.
+     *
+     * @param victim       the deported player, checked against the punishment's victim
+     * @param punishmentId the id stored for this deportation
+     */
+    @NotNull CompletableFuture<MuteState> stateOf(@NotNull UUID victim, long punishmentId);
+
+    /**
      * Closes the mute when a deportation ends. A mute that is already inactive is left as it is, and a
      * mute that {@link #applyDeportationMute} ended is not restored.
      *
@@ -80,6 +88,17 @@ public interface DeportationMutes {
         public CreateResult {
             endedIds = List.copyOf(endedIds);
         }
+    }
+
+    enum MuteState {
+
+        ACTIVE,
+
+        /** It was undone, expunged or expired outside this plugin. */
+        NOT_ACTIVE,
+
+        /** LibertyBans did not answer, or the mute is on somebody else. */
+        UNKNOWN
     }
 
     enum UpdateResult {

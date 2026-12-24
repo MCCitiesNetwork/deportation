@@ -6,6 +6,7 @@ import org.jetbrains.annotations.Nullable;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /**
  * What the service needs from persistence. Every method blocks. A change and its history row are written
@@ -37,6 +38,25 @@ public interface DeportationStore {
      */
     boolean deleteWithHistory(@NotNull DeportedPlayer previous, @NotNull HistoryEventType type,
                               @Nullable UUID operatorUuid) throws SQLException;
+
+    /**
+     * Ends a deportation, as staff do, if it is still the one that {@code previous} has the mute of.
+     *
+     * @param previous     the record, whose name, reason and release time go into the history. It has a mute
+     * @param operatorUuid who did it, or {@code null} for the console
+     * @return {@code false} when the row is gone or has another mute. Nothing was written in that case
+     */
+    boolean liftWithHistory(@NotNull DeportedPlayer previous, @Nullable UUID operatorUuid) throws SQLException;
+
+    /**
+     * Changes a deportation from what is stored at that moment. No other server can write the row meanwhile.
+     *
+     * @param change       turns the stored row into the new one. When that is equal, nothing is written
+     * @param operatorUuid who did it, or {@code null} for the console
+     * @return the row as it now stands, or {@code null} when this player has none
+     */
+    @Nullable DeportedPlayer changeWithHistory(@NotNull UUID uuid, @NotNull UnaryOperator<DeportedPlayer> change,
+                                               @Nullable UUID operatorUuid) throws SQLException;
 
     /** @return the player's most recent history, newest first */
     @NotNull List<DeportationHistoryEntry> historyFor(@NotNull UUID uuid, int limit) throws SQLException;
