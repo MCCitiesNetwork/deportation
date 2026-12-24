@@ -234,6 +234,19 @@ export async function undeport(actor: PlayerWrapper, target: string): Promise<vo
 /** What the player is told when they are deported. */
 export const deportedFor = (reason: string): RegExp => text('player-deported-notification', { reason, time: /.+/ });
 
+/** What the player is told when their deportation is changed. */
+export const changedTo = (reason: string): RegExp =>
+    text('deportation-changed-notification', { reason, time: /.+/ });
+
+/** Acts through DeportationActions as another plugin would, and returns the outcome and the warnings. */
+export async function act(server: Server, action: 'lift' | 'change', uuid: string, mute: number,
+                          ...rest: (string | number)[]): Promise<string> {
+    await probe(server, action, uuid, mute, ...rest);
+    let answer = 'pending';
+    await waitUntil(async () => (answer = await probe(server, 'answer', uuid)) !== 'pending', { timeout: 15000 });
+    return answer;
+}
+
 /** The line of `/checkdeport` that shows one event. */
 export const historyLine = (event: string, operator: string, reason: string): RegExp =>
     text('history-line', { event, operator, when: /.+ UTC/, reason });
@@ -274,6 +287,11 @@ export async function deportElsewhere(ctx: Pick<TestContext, 'server' | 'cleanup
 
 /** The reason {@link deportElsewhere} gives. */
 export const ELSEWHERE = 'done elsewhere';
+
+/** What another server on this database stores for a new reason. */
+export async function changeElsewhere(server: Server, uuid: string, reason: string): Promise<void> {
+    expect(await probe(server, 'change-elsewhere', uuid, reason)).toBe('true');
+}
 
 /** What another server on this database stores for `/undeport`. Does nothing when there is no deportation. */
 export async function releaseElsewhere(server: Server, uuid: string, operator?: string): Promise<void> {

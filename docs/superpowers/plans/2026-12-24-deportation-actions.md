@@ -12,7 +12,7 @@ fail for the missing behaviour, implement, see them pass, commit. `./gradlew bui
 `event/PlayerUndeportedEvent` (Javadoc). Test: `api/.../DeportationChangeTest`.
 **Interfaces:** as in the spec. `DeportationChange` makes the argument checks.
 
-- [ ] `./gradlew :api:test --tests '*DeportationChangeTest'`: 173 characters pass and 174 fail; blank, a line break and
+- [x] `./gradlew :api:test --tests '*DeportationChangeTest'`: 173 characters pass and 174 fail; blank, a line break and
       neither field fail; a permanent release differs from none
 
 ## Task 2: Mute text and the end of a mute
@@ -22,7 +22,7 @@ fail for the missing behaviour, implement, see them pass, commit. `./gradlew bui
 **Interfaces:** `MuteText.deportation(String, @Nullable Instant)`, `MuteText.completed(String, Instant)`,
 `DeportationMutes.stateOf(UUID, long): CompletableFuture<MuteState>` with `ACTIVE`, `NOT_ACTIVE`, `UNKNOWN`.
 
-- [ ] `./gradlew :test --tests '*libertybans*'`: the lengths in the spec; the cut does not move; a surrogate pair is whole;
+- [x] `./gradlew :test --tests '*libertybans*'`: the lengths in the spec; the cut does not move; a surrogate pair is whole;
       a failed edit still undoes the mute; a matching mute is not edited
 
 ## Task 3: Storage
@@ -32,7 +32,7 @@ fail for the missing behaviour, implement, see them pass, commit. `./gradlew bui
 **Interfaces:** `boolean liftWithHistory(DeportedPlayer previous, @Nullable UUID operator)`;
 `@Nullable DeportedPlayer changeWithHistory(UUID, UnaryOperator<DeportedPlayer>, @Nullable UUID operator)`.
 
-- [ ] `./gradlew :test --tests '*DeportationRepositoryTest'`: mute ID matches, differs or is missing; an equal row writes
+- [x] `./gradlew :test --tests '*DeportationRepositoryTest'`: mute ID matches, differs or is missing; an equal row writes
       nothing; a change waits for a release in progress elsewhere; a failed history insert rolls back
 
 ## Task 4: Service
@@ -42,7 +42,7 @@ fail for the missing behaviour, implement, see them pass, commit. `./gradlew bui
 **Interfaces:** `DeportationService.lift(UUID, long, @Nullable UUID)` and
 `change(UUID, long, DeportationChange, @Nullable UUID)`, both `CompletableFuture<ActionResult>`.
 
-- [ ] `./gradlew :test --tests '*DeportationServiceTest' --tests '*PublishedActionsTest'`: every outcome and warning; races
+- [x] `./gradlew :test --tests '*DeportationServiceTest' --tests '*PublishedActionsTest'`: every outcome and warning; races
       between read and write; one event; the answer arrives while the main thread is blocked
 
 ## Task 5: What players see
@@ -50,12 +50,12 @@ fail for the missing behaviour, implement, see them pass, commit. `./gradlew bui
 **Files:** `language.yml`, `MessageKeys`, `DeportationNotificationListener`, `config.yml`, `DeportationSettings`. Tests:
 new `DeportationNotificationListenerTest`, `DeportationSettingsTest`.
 
-- [ ] `./gradlew :test --tests '*Notification*' --tests '*config*' --tests '*MessageKeysTest'`
+- [x] `./gradlew :test --tests '*Notification*' --tests '*config*' --tests '*MessageKeysTest'`
 
 ## Task 6: Live specs, documentation, version
 
 **Files:** `ProbePlugin` (`lift`, `change`, `change-elsewhere`), `support/deportation.ts`, `api.spec.ts`, `deport.spec.ts`,
 `shared-database.spec.ts`, `README.md`, `CLAUDE.md` (not tracked), `gradle.properties`.
 
-- [ ] `./gradlew build`
+- [x] `./gradlew build`
 - [ ] `./gradlew :e2e:plugwrightTest -PacceptMinecraftEula=true`, once the owner accepts the Minecraft EULA for the run

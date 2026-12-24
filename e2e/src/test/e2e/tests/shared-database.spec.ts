@@ -2,7 +2,7 @@
 // that this server notices without a restart.
 import { test, expect } from '@plugwright/runner';
 import {
-    ELSEWHERE, NOTICED, attempt, block, blockAt, deport, deportElsewhere, deportation, deportedFor, drops, events,
+    ELSEWHERE, NOTICED, act, attempt, block, blockAt, changeElsewhere, changedTo, deport, deportElsewhere, deportation, deportedFor, drops, events,
     historyEvents, hold, leave, mutes, near, plot, pressDrop, put, releaseElsewhere, sees, staff, text, undeport, uuidOf,
 } from '../support/deportation.js';
 
@@ -64,4 +64,27 @@ test('shared database: staff here can lift a deportation made elsewhere at once'
 
     expect(await deportation(server, player.username)).toBeUndefined();
     expect((await events(server, uuid)).at(-1)!.type).toBe('undeported');
+});
+
+test('shared database: a change made elsewhere reaches the player here', { timeout: 60000 }, async ctx => {
+    const { player, server } = ctx;
+    const mod = await staff(ctx);
+    const uuid = await uuidOf(server, player);
+    await deport(mod, player.username, { time: '1h' });
+    await events(server, uuid);
+
+    await changeElsewhere(server, uuid, 'changed there');
+
+    await expect(player).toHaveReceivedMessage(changedTo('changed there'), NOTICED);
+    expect((await events(server, uuid)).map(event => event.update)).toEqual([true]);
+});
+
+test('shared database: a deportation without a mute is not acted on by mute', async ctx => {
+    const { player, server } = ctx;
+    const uuid = await uuidOf(server, player);
+    await deportElsewhere(ctx, uuid, player.username);
+
+    expect(await act(server, 'lift', uuid, 1, 'nobody')).toBe('MUTE_UNKNOWN []');
+
+    expect(await deportation(server, player.username)).toBeDefined();
 });

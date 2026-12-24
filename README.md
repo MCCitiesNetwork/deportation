@@ -96,7 +96,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.minecraftcitiesnetwork:deportation-api:2.2.0")
+    compileOnly("com.minecraftcitiesnetwork:deportation-api:2.3.0")
 }
 ```
 
@@ -113,7 +113,36 @@ counts. Listen to `PlayerDeportedEvent` (a player was deported, or their deporta
 `PlayerUndeportedEvent` (it ended, by staff or because its time ran out). Every server sharing the database fires
 them, on the main thread. The Javadoc of each type says exactly when.
 
+### Lifting and changing a deportation
+
+`DeportationActions` is a second service. It names the LibertyBans mute that records the deportation, so an action
+meant for an older one changes nothing:
+
+```java
+DeportationActions actions = Bukkit.getServicesManager().load(DeportationActions.class);
+ActionOperator operator = new ActionOperator("Forum name", minecraftIdOrNull);
+
+actions.change(player, muteId, new DeportationChange("new reason", new Release(endsAt)), operator)
+        .thenAcceptAsync(result -> report(result.outcome(), result.warnings()), yourExecutor);
+actions.lift(player, muteId, operator);
+```
+
+In a `DeportationChange`, `null` keeps the reason or the end as it is, and `new Release(null)` makes it permanent. A
+reason has at most `DeportationActions.MAX_REASON_LENGTH` characters. Call both methods from any thread, and never wait
+for the answer on the main thread. No answer, which can happen while the server stops, means that the result is not
+known. The Javadoc lists every outcome.
+
 Everything outside `com.minecraftcitiesnetwork.deportation.api` is internal and changes without notice.
+
+## Upgrading to 2.3.0
+
+- **Add `/link` to `allowed-commands`** if deported players should be able to link their account, for example to appeal
+  on a forum. New installs have it. The plugin never changes your own list.
+- **A player whose deportation is changed gets a new message,** `deportation-changed-notification`, instead of being
+  told again that they were deported. Copy it from `defaults/language.yml` to reword it.
+- **Players with a long reason no longer stay muted after their release.** The mute now shows at most 173 characters of
+  the reason, and `/checkdeport` still shows all of it. A server that still runs 2.2 on the same database keeps the old
+  behaviour, so update all of them. They can run side by side meanwhile: the database does not change.
 
 ## Upgrading to 2.2.0
 

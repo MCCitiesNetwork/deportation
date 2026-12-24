@@ -1,6 +1,6 @@
 import { test, expect } from '@plugwright/runner';
 import {
-    PERMANENT, activeMutes, amend, configure, deport, deportation, events, grant, groups, history,
+    PERMANENT, activeMutes, amend, changedTo, configure, deport, deportation, deportedFor, events, grant, groups, history,
     historyEvents, leave, mutes, neverReceives, probe, say, sees, sql, staff, text, undeport, uuidOf,
 } from '../support/deportation.js';
 
@@ -104,8 +104,11 @@ test('deport: deporting again amends the same record', async ctx => {
     await deport(mod, player.username, { reason: 'first' });
     const before = (await deportation(server, player.username))!;
     await events(server, uuid);
+    player.clearMessages();
 
     await amend(mod, player.username, { reason: 'second', time: '2h' });
+    await expect(player).toHaveReceivedMessage(changedTo('second'));
+    await neverReceives(player, deportedFor('second'), 0);
 
     const after = (await deportation(server, player.username))!;
     expect(after.reason).toBe('second');
@@ -214,6 +217,24 @@ test('undeport: every part is reversed', async ctx => {
     expect(event.operator).toBe(await uuidOf(server, mod));
     expect(event.mainThread).toBe(true);
     expect(await historyEvents(server, player.username)).toEqual(['DEPORT', 'UNDEPORT']);
+});
+
+test('undeport: a reason too long for the mute does not leave the player muted', async ctx => {
+    const { player, server } = ctx;
+    const mod = await staff(ctx);
+    const uuid = await uuidOf(server, player);
+    const reason = 'x'.repeat(200);
+    await server.execute(`deport ${player.username} --reason ${reason} --time 1h`);
+    await expect.poll(() => activeMutes(server, uuid), { timeout: 10000 }).toHaveLength(1);
+    expect((await deportation(server, player.username))!.reason).toBe(reason);
+    expect((await mutes(server, uuid))[0].reason).toContain(`Deportation: ${'x'.repeat(172)}… (Expiry: `);
+
+    await undeport(mod, player.username);
+
+    const [mute] = await mutes(server, uuid);
+    expect(mute.active).toBe(false);
+    expect(mute.reason).toContain(`${'x'.repeat(172)}… (Expiry: `);
+    expect(mute.reason).toContain(' - Completed ');
 });
 
 test('undeport: the two refusals are told apart', async ctx => {

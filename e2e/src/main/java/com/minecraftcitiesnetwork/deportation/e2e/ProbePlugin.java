@@ -10,7 +10,12 @@ import net.luckperms.api.LuckPerms;
 import net.luckperms.api.model.user.User;
 import net.luckperms.api.node.NodeType;
 import net.luckperms.api.node.types.InheritanceNode;
+import com.minecraftcitiesnetwork.deportation.api.ActionOperator;
+import com.minecraftcitiesnetwork.deportation.api.ActionResult;
+import com.minecraftcitiesnetwork.deportation.api.DeportationActions;
 import com.minecraftcitiesnetwork.deportation.api.DeportationApi;
+import com.minecraftcitiesnetwork.deportation.api.DeportationChange;
+import com.minecraftcitiesnetwork.deportation.api.Release;
 import com.minecraftcitiesnetwork.deportation.config.ConfigManager;
 import com.minecraftcitiesnetwork.deportation.config.DeportationSettings;
 import com.minecraftcitiesnetwork.deportation.data.DeportationRepository;
@@ -76,6 +81,8 @@ public final class ProbePlugin extends JavaPlugin implements Listener {
     private static final long LOOKUP_SECONDS = 10;
 
     private final Map<UUID, JsonArray> events = new ConcurrentHashMap<>();
+    /** The last action asked for each player. */
+    private final Map<UUID, CompletableFuture<ActionResult>> answers = new ConcurrentHashMap<>();
     private @Nullable DeportationRepository elsewhere;
 
     @Override
@@ -176,6 +183,30 @@ public final class ProbePlugin extends JavaPlugin implements Listener {
             case "state" -> state(player(args[1])).toString();
             // What another plugin gets from the service, asked off the main thread, as it may be.
             case "api" -> CompletableFuture.supplyAsync(() -> api(UUID.fromString(args[1]))).join();
+            // uuid, mute id, operator's uuid or "nobody"
+            case "lift" -> {
+                UUID uuid = UUID.fromString(args[1]);
+                this.answers.put(uuid, actions().lift(uuid, Long.parseLong(args[2]), operator(args[3])));
+                yield "ok";
+            }
+            // uuid, mute id, operator's uuid or "nobody", seconds from now or "permanent" or "same", and any new reason
+            case "change" -> {
+                UUID uuid = UUID.fromString(args[1]);
+                Release release = switch (args[4]) {
+                    case "same" -> null;
+                    case "permanent" -> new Release(null);
+                    default -> new Release(Instant.now().plusSeconds(Long.parseLong(args[4])));
+                };
+                String reason = args.length > 5 ? String.join(" ", List.of(args).subList(5, args.length)) : null;
+                this.answers.put(uuid, actions().change(uuid, Long.parseLong(args[2]),
+                        new DeportationChange(reason, release), operator(args[3])));
+                yield "ok";
+            }
+            // The answer to the last of those two. Not waited for: the console is on the main thread.
+            case "answer" -> {
+                ActionResult result = this.answers.get(UUID.fromString(args[1])).getNow(null);
+                yield result == null ? "pending" : (result.outcome() + " " + result.warnings());
+            }
             // viewer, target
             case "sees" -> String.valueOf(player(args[1]).canSee(player(args[2])));
             case "perm" -> String.valueOf(player(args[1]).hasPermission(args[2]));
@@ -193,6 +224,13 @@ public final class ProbePlugin extends JavaPlugin implements Listener {
                         DeportationSettings.DEFAULT_GROUP),
                         HistoryEventType.DEPORT, null);
                 yield "ok";
+            }
+            // uuid, reason
+            case "change-elsewhere" -> {
+                String reason = String.join(" ", List.of(args).subList(2, args.length));
+                yield String.valueOf(elsewhere().changeWithHistory(UUID.fromString(args[1]),
+                        row -> new DeportedPlayer(row.uuid(), row.playerName(), reason, row.releaseAt(),
+                                row.libertyBansPunishmentId(), row.createdAt(), row.group()), null) != null);
             }
             // uuid, and the operator's unless it is the console
             case "release-elsewhere" -> {
@@ -277,6 +315,14 @@ public final class ProbePlugin extends JavaPlugin implements Listener {
             case "address" -> player(args[1]).getAddress().getAddress().getHostAddress();
             default -> throw new IllegalArgumentException("unknown subcommand " + args[0]);
         };
+    }
+
+    private static @NotNull DeportationActions actions() {
+        return Bukkit.getServicesManager().load(DeportationActions.class);
+    }
+
+    private static @NotNull ActionOperator operator(@NotNull String uuid) {
+        return new ActionOperator("Forum Mod", uuid.equals("nobody") ? null : UUID.fromString(uuid));
     }
 
     private static @NotNull Player player(@NotNull String name) {
