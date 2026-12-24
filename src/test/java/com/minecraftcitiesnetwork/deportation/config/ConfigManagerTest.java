@@ -208,6 +208,17 @@ class ConfigManagerTest {
         void emptyListStaysEmpty() throws IOException {
             ConfigManager config = loaded("allowed-commands: []\n");
             Assertions.assertEquals(List.of(), config.settings().allowedCommands());
+            Assertions.assertFalse(log.logged(Level.WARNING, "[allowed-commands"), log.all());
+        }
+
+        @Test
+        @DisplayName("an empty list in place of a text takes the shipped text")
+        void emptyListIsNoText() throws IOException {
+            write("language.yml", "no-permission: []\n");
+            ConfigManager config = loaded("deportation-group: []\n");
+            Assertions.assertEquals(DeportationSettings.DEFAULT_GROUP, config.settings().deportationGroup());
+            Assertions.assertEquals("You don't have permission to do that.",
+                    message(config, MessageKeys.NO_PERMISSION));
         }
 
         @Test

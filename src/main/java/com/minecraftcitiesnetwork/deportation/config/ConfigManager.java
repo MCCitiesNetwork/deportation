@@ -193,6 +193,7 @@ public final class ConfigManager {
         }
         // Merging takes an empty list for a missing one, but in the operator's file it means none.
         List<ConfigurationNode> emptied = ConfigLeaves.of(defaults).values().stream()
+                .filter(ConfigurationNode::isList)
                 .map(leaf -> root.node(leaf.path()))
                 .filter(node -> node.isList() && node.empty())
                 .toList();
