@@ -86,16 +86,17 @@ public final class DeportationRepository implements DeportationStore, AutoClosea
     }
 
     @Override
-    public boolean liftWithHistory(@NotNull DeportedPlayer previous, @Nullable UUID operatorUuid)
+    public @Nullable DeportedPlayer liftWithHistory(@NotNull UUID uuid, long muteId, @Nullable UUID operatorUuid)
             throws SQLException {
-        long muteId = Objects.requireNonNull(previous.libertyBansPunishmentId(), "libertyBansPunishmentId");
         return run(this.database::writeSession, session -> {
-            if (session.deportedPlayers().deleteWithMute(previous.uuid(), muteId) == 0) {
-                return false;
+            DeportedPlayer stored = session.deportedPlayers().selectForUpdate(uuid);
+            if (stored == null || !Objects.equals(stored.libertyBansPunishmentId(), muteId)) {
+                return null;
             }
-            session.history().insert(previous, HistoryEventType.UNDEPORT, operatorUuid);
+            session.deportedPlayers().deleteByUuid(uuid);
+            session.history().insert(stored, HistoryEventType.UNDEPORT, operatorUuid);
             session.session().commit();
-            return true;
+            return stored;
         });
     }
 

@@ -29,9 +29,6 @@ public interface DeportedPlayerMapper {
     /** @return the number of rows deleted: 0 when the player was not deported */
     int deleteByUuid(@NotNull UUID uuid);
 
-    /** @return the number of rows deleted: 0 when the deportation is gone or is recorded by another mute, or none */
-    int deleteWithMute(@NotNull UUID uuid, long muteId);
-
     /**
      * Deletes the row if it still ends at {@code releaseAt}.
      *

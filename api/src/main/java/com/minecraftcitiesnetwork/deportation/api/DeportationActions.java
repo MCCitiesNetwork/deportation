@@ -64,7 +64,7 @@ public interface DeportationActions {
      * leaves their group alone and does not run {@code deport-commands}. The player is told.
      *
      * <p>Asking for what is already so answers {@link ActionResult.Outcome#DONE} without an entry in the history or an
-     * event, and repairs the mute if an earlier change could not update it.
+     * event, and repairs the mute if an earlier change could not update it and it is still active.
      *
      * @param muteId   the LibertyBans ID of the mute that records it
      * @param operator who is changing it

@@ -163,7 +163,7 @@ class DeportationRepositoryTest extends AbstractDatabaseTest {
         DeportedPlayer record = deported("griefing", null, 7L, now());
         repository.saveWithHistory(record, HistoryEventType.DEPORT, null);
 
-        Assertions.assertTrue(repository.liftWithHistory(record, STAFF));
+        Assertions.assertEquals(record, repository.liftWithHistory(PLAYER, 7L, STAFF));
 
         Assertions.assertNull(repository.find(PLAYER));
         Assertions.assertEquals(List.of(HistoryEventType.UNDEPORT, HistoryEventType.DEPORT), events());
@@ -172,17 +172,36 @@ class DeportationRepositoryTest extends AbstractDatabaseTest {
 
     @Test
     void aLiftLeavesADeportationWithAnotherMuteOrNone() throws SQLException {
-        DeportedPlayer read = deported("griefing", null, 7L, now());
         for (Long current : new Long[]{8L, null}) {
             DeportedPlayer replaced = deported("again", null, current, now());
             execute(SCHEMA, "DELETE FROM deported_players");
             repository.saveWithHistory(replaced, HistoryEventType.DEPORT, null);
 
-            Assertions.assertFalse(repository.liftWithHistory(read, STAFF));
+            Assertions.assertNull(repository.liftWithHistory(PLAYER, 7L, STAFF));
 
             Assertions.assertEquals(replaced, repository.find(PLAYER));
         }
         Assertions.assertEquals(List.of(HistoryEventType.DEPORT, HistoryEventType.DEPORT), events());
+    }
+
+    @Test
+    void aLiftOfNobodyWritesNothing() throws SQLException {
+        Assertions.assertNull(repository.liftWithHistory(PLAYER, 7L, STAFF));
+
+        Assertions.assertEquals(List.of(), events());
+    }
+
+    @Test
+    void aLiftWhoseHistoryCannotBeWrittenIsRolledBack() throws SQLException {
+        DeportedPlayer stored = deported("griefing", null, 7L, now());
+        repository.saveWithHistory(stored, HistoryEventType.DEPORT, null);
+        execute(SCHEMA, "RENAME TABLE deportation_history TO deportation_history_hidden");
+        try {
+            Assertions.assertThrows(SQLException.class, () -> repository.liftWithHistory(PLAYER, 7L, STAFF));
+            Assertions.assertEquals(stored, repository.find(PLAYER));
+        } finally {
+            execute(SCHEMA, "RENAME TABLE deportation_history_hidden TO deportation_history");
+        }
     }
 
     @Test

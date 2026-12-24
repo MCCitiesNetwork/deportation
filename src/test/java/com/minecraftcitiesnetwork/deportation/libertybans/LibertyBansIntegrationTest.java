@@ -71,7 +71,10 @@ class LibertyBansIntegrationTest {
             case "getVictim" -> PlayerVictim.of(this.victim);
             case "getReason" -> this.reason;
             case "getEndDate" -> this.endsAt;
-            case "getEndDateSeconds" -> this.endsAt.getEpochSecond();
+            // As the API's default methods answer.
+            case "isPermanent" -> this.endsAt.equals(Punishment.PERMANENT_END_DATE);
+            case "getEndDateSeconds" -> this.endsAt.equals(Punishment.PERMANENT_END_DATE)
+                    ? 0L : this.endsAt.getEpochSecond();
             case "modifyPunishment" -> edit(args[0]);
             case "undoPunishment" -> {
                 this.calls.add("undo");
@@ -117,6 +120,24 @@ class LibertyBansIntegrationTest {
                 this.integration.updateDeportationMute(PLAYER, ID, "worse", END.plusMillis(5)).join());
 
         Assertions.assertEquals(List.of(), this.calls);
+    }
+
+    @Test
+    void aPermanentMuteThatIsAlreadyAsAskedIsNotEditedEither() {
+        Assertions.assertEquals(UpdateResult.UPDATED,
+                this.integration.updateDeportationMute(PLAYER, ID, "griefing", null).join());
+
+        Assertions.assertEquals(List.of(), this.calls);
+    }
+
+    /** 0 is how LibertyBans writes "permanent" in seconds. */
+    @Test
+    void aPermanentMuteIsNotTakenForOneThatEndsAtTheEpoch() {
+        this.reason = MuteText.deportation("griefing", Instant.EPOCH);
+
+        this.integration.updateDeportationMute(PLAYER, ID, "griefing", Instant.EPOCH).join();
+
+        Assertions.assertEquals(List.of("edit"), this.calls);
     }
 
     @Test

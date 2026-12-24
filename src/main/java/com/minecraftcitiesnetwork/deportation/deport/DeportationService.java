@@ -543,16 +543,16 @@ public final class DeportationService {
     public @NotNull CompletableFuture<ActionResult> lift(@NotNull UUID uuid, long muteId, @Nullable UUID operator) {
         Objects.requireNonNull(uuid, "uuid");
         return act(uuid, "lift the deportation of", (turn, reading) -> {
-            DeportedPlayer previous = reading.stored();
-            Outcome mismatch = mismatch(previous, muteId);
+            Outcome mismatch = mismatch(reading.stored(), muteId);
             if (mismatch != null) {
                 return CompletableFuture.completedFuture(refused(mismatch, reading));
             }
-            return turn.lift(previous, operator).thenCompose(lifted -> {
-                if (!lifted) {
+            return turn.lift(muteId, operator).thenCompose(lifted -> {
+                if (lifted == null) {
                     return turn.read().thenApply(latest -> replaced(latest, muteId));
                 }
-                return release(previous, new UndeportCause.Manual(operator)).thenApply(released ->
+                // As it was when it was deleted: another server may have changed its reason or group since the read.
+                return release(lifted, new UndeportCause.Manual(operator)).thenApply(released ->
                         new Settled(new ActionResult(Outcome.DONE, published(released.warnings())),
                                 released.afterwards()));
             });

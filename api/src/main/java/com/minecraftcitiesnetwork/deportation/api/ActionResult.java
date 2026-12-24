@@ -59,7 +59,10 @@ public record ActionResult(@NotNull Outcome outcome, @NotNull Set<Warning> warni
         /** The deportation is lifted, but LuckPerms did not take the player out of the group. */
         GROUP_NOT_REMOVED,
 
-        /** The deportation is changed, but its mute may have the old reason and end. The same change again repairs it. */
+        /**
+         * The deportation is changed, but its mute may have the old reason and end. The same change again repairs it,
+         * unless the mute has ended meanwhile: that answers {@link Outcome#MUTE_NOT_ACTIVE}.
+         */
         MUTE_NOT_UPDATED
     }
 }

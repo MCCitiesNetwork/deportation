@@ -96,14 +96,6 @@ public interface MariaDeportedPlayerMapper extends DeportedPlayerMapper {
     @Delete("""
             DELETE FROM deported_players
             WHERE uuid = #{uuid}
-              AND libertybans_punishment_id = #{muteId}
-            """)
-    int deleteWithMute(@Param("uuid") @NotNull UUID uuid, @Param("muteId") long muteId);
-
-    @Override
-    @Delete("""
-            DELETE FROM deported_players
-            WHERE uuid = #{uuid}
               AND time_to_release = #{releaseAt,jdbcType=BIGINT}
             """)
     int deleteExpired(@Param("uuid") @NotNull UUID uuid, @Param("releaseAt") @NotNull Instant releaseAt);

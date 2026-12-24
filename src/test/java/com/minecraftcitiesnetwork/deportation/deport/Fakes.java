@@ -79,6 +79,10 @@ final class Fakes {
                     .map(entry -> entry.eventType() + " by " + entry.operatorUuid()).toList();
         }
 
+        @NotNull List<DeportationHistoryEntry> historyOf(@NotNull UUID uuid) {
+            return this.history.getOrDefault(uuid, List.of());
+        }
+
         void record(@NotNull DeportedPlayer row, @NotNull HistoryEventType type,
                             @Nullable UUID operatorUuid) {
             this.history.computeIfAbsent(row.uuid(), ignored -> new ArrayList<>())
@@ -111,18 +115,17 @@ final class Fakes {
         }
 
         @Override
-        public boolean liftWithHistory(@NotNull DeportedPlayer previous, @Nullable UUID operatorUuid)
-                throws SQLException {
+        public @Nullable DeportedPlayer liftWithHistory(@NotNull UUID uuid, long muteId,
+                                                        @Nullable UUID operatorUuid) throws SQLException {
             failIfAsked();
             this.beforeDelete.run();
-            DeportedPlayer stored = this.rows.get(previous.uuid());
-            if (stored == null || !Objects.equals(stored.libertyBansPunishmentId(),
-                    previous.libertyBansPunishmentId())) {
-                return false;
+            DeportedPlayer stored = this.rows.get(uuid);
+            if (stored == null || !Objects.equals(stored.libertyBansPunishmentId(), muteId)) {
+                return null;
             }
-            this.rows.remove(previous.uuid());
-            record(previous, HistoryEventType.UNDEPORT, operatorUuid);
-            return true;
+            this.rows.remove(uuid);
+            record(stored, HistoryEventType.UNDEPORT, operatorUuid);
+            return stored;
         }
 
         @Override

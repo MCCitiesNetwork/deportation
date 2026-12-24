@@ -49,9 +49,9 @@ is. A `Release` whose `at` is null means permanent.
 |---|---|
 | `MUTE_NOT_ENDED` | Lift: the mute may still be in force |
 | `GROUP_NOT_REMOVED` | Lift: LuckPerms did not take the player out of the group |
-| `MUTE_NOT_UPDATED` | Change: the mute may still show the old reason or end. Repeating the change repairs it |
+| `MUTE_NOT_UPDATED` | Change: the mute may still show the old reason or end. Repeating the change repairs it while the mute is active, and answers `MUTE_NOT_ACTIVE` otherwise |
 
-These throw `IllegalArgumentException` at the call: a reason that is blank, too long or has a line break, and a change
+These throw `IllegalArgumentException` at the call: a reason that is blank, too long or has a line break of any kind, and a change
 with neither field. The records check what they can themselves.
 
 The Javadoc promises:
@@ -78,7 +78,8 @@ The Javadoc promises:
 It does what `/undeport` does: delete the row with an `UNDEPORT` history entry, leave the group, end the mute, run
 `undeport-commands` and fire `PlayerUndeportedEvent`. It works when the mute is already gone. The delete also matches
 the mute ID, because a turn orders only this server's work, and another server can replace the deportation between the
-read and the delete. `/undeport` still ends whatever is there.
+read and the delete. The row is locked, checked and deleted in one transaction, and the history, the event and the
+group follow that row rather than the one read before. `/undeport` still ends whatever is there.
 
 ### Change
 
@@ -134,6 +135,9 @@ is over and has to recognise a shortened copy of a reason.
 is shortened, because a 2.2.2 server on the same database may be the one that does the release.
 
 ### Default commands
+
+An owner's `allowed-commands: []` used to be filled with the default list, which would have let `/link` through. An
+empty list now stays empty.
 
 `/link` joins `allowed-commands` in `config.yml` and `DeportationSettings.DEFAULT_ALLOWED_COMMANDS`. This reaches new
 installs and files without that key. The plugin never writes to an existing `config.yml`, so the README tells owners to

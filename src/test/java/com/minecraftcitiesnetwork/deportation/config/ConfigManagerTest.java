@@ -204,6 +204,13 @@ class ConfigManagerTest {
         }
 
         @Test
+        @DisplayName("an empty allowed-commands means none, not the shipped list")
+        void emptyListStaysEmpty() throws IOException {
+            ConfigManager config = loaded("allowed-commands: []\n");
+            Assertions.assertEquals(List.of(), config.settings().allowedCommands());
+        }
+
+        @Test
         @DisplayName("a reference copy of each default is refreshed on every load")
         void referenceCopiesAreWritten() throws IOException {
             write("config.yml", OPERATOR_CONFIG);

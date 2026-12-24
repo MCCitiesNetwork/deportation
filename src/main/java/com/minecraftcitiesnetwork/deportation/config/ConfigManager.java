@@ -191,8 +191,14 @@ public final class ConfigManager {
             this.logger.warning(name + " is missing keys: " + missing + ". Their default values are in "
                     + "use; see " + REFERENCE_FOLDER + '/' + name + " for what they do.");
         }
+        // Merging takes an empty list for a missing one, but in the operator's file it means none.
+        List<ConfigurationNode> emptied = ConfigLeaves.of(defaults).values().stream()
+                .map(leaf -> root.node(leaf.path()))
+                .filter(node -> node.isList() && node.empty())
+                .toList();
         // Fills only what the operator's file lacks; their values win.
         root.mergeFrom(defaults);
+        emptied.forEach(node -> node.raw(List.of()));
         return root;
     }
 

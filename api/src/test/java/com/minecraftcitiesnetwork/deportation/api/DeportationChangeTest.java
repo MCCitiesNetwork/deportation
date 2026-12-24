@@ -16,7 +16,7 @@ class DeportationChangeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "  ", "two\nlines", "two\rlines"})
+    @ValueSource(strings = {"", "  ", "two\nlines", "two\rlines", "two\u0085lines", "two\u2028lines", "two\u2029lines"})
     void aReasonThatIsBlankOrHasALineBreakIsRefused(String reason) {
         Assertions.assertThrows(IllegalArgumentException.class, () -> new DeportationChange(reason, null));
     }

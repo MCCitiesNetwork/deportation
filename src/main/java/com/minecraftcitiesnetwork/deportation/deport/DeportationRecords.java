@@ -157,16 +157,11 @@ final class DeportationRecords {
             });
         }
 
-        /**
-         * Ends the deportation if it is still recorded by the same mute.
-         *
-         * @param record this player's, with a mute
-         * @return {@code false} when it is not; nothing has changed in that case
-         */
-        @NotNull CompletableFuture<Boolean> lift(@NotNull DeportedPlayer record, @Nullable UUID operator) {
+        /** @return the deportation that ended, or {@code null} when this mute records none; nothing has changed then */
+        @NotNull CompletableFuture<@Nullable DeportedPlayer> lift(long muteId, @Nullable UUID operator) {
             return onDatabase(() -> {
-                boolean lifted = DeportationRecords.this.store.liftWithHistory(record, operator);
-                if (lifted) {
+                DeportedPlayer lifted = DeportationRecords.this.store.liftWithHistory(this.uuid, muteId, operator);
+                if (lifted != null) {
                     DeportationRecords.this.copy.remove(this.uuid);
                 }
                 return lifted;

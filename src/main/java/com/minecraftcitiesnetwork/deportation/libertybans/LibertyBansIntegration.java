@@ -165,8 +165,7 @@ public final class LibertyBansIntegration implements DeportationMutes, LinkedAcc
         return ownedMute(victim, punishmentId)
                 .thenCompose(found -> {
                     // LibertyBans shows the player their mute again after an edit, so none is made for nothing.
-                    if (found.isEmpty() || (found.get().getReason().equals(text)
-                            && found.get().getEndDateSeconds() == endsAt.getEpochSecond())) {
+                    if (found.isEmpty() || (found.get().getReason().equals(text) && endsAt(found.get(), releaseAt))) {
                         return CompletableFuture.completedFuture(found);
                     }
                     return found.get().modifyPunishment(editor -> {
@@ -201,6 +200,12 @@ public final class LibertyBansIntegration implements DeportationMutes, LinkedAcc
                     logFailure(ex, "Could not close deportation mute #" + punishmentId + " for " + victim);
                     return false;
                 });
+    }
+
+    /** Compares whole seconds, because LibertyBans keeps no more. */
+    private static boolean endsAt(@NotNull Punishment mute, @Nullable Instant releaseAt) {
+        return releaseAt == null ? mute.isPermanent()
+                : !mute.isPermanent() && mute.getEndDateSeconds() == releaseAt.getEpochSecond();
     }
 
     /** @return the mute to undo: the edited one, or the same when its reason is left as it is. Never fails. */

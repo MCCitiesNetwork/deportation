@@ -40,13 +40,14 @@ public interface DeportationStore {
                               @Nullable UUID operatorUuid) throws SQLException;
 
     /**
-     * Ends a deportation, as staff do, if it is still the one that {@code previous} has the mute of.
+     * Ends a deportation, as staff do, if it is recorded by this mute. No other server can write the row meanwhile.
      *
-     * @param previous     the record, whose name, reason and release time go into the history. It has a mute
      * @param operatorUuid who did it, or {@code null} for the console
-     * @return {@code false} when the row is gone or has another mute. Nothing was written in that case
+     * @return the row as it was when it was deleted, or {@code null} when this player has none or it has another mute
+     *         or none. Nothing was written in that case
      */
-    boolean liftWithHistory(@NotNull DeportedPlayer previous, @Nullable UUID operatorUuid) throws SQLException;
+    @Nullable DeportedPlayer liftWithHistory(@NotNull UUID uuid, long muteId, @Nullable UUID operatorUuid)
+            throws SQLException;
 
     /**
      * Changes a deportation from what is stored at that moment. No other server can write the row meanwhile.

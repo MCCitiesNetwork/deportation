@@ -138,6 +138,8 @@ Everything outside `com.minecraftcitiesnetwork.deportation.api` is internal and 
 
 - **Add `/link` to `allowed-commands`** if deported players should be able to link their account, for example to appeal
   on a forum. New installs have it. The plugin never changes your own list.
+- **`allowed-commands: []` now means no commands at all.** Until now the plugin used its default list instead. If you
+  wrote an empty list and rely on `/history` or `/register`, add them.
 - **A player whose deportation is changed gets a new message,** `deportation-changed-notification`, instead of being
   told again that they were deported. Copy it from `defaults/language.yml` to reword it.
 - **Players with a long reason no longer stay muted after their release.** The mute now shows at most 173 characters of

@@ -180,6 +180,19 @@ class PublishedActionsTest {
         Assertions.assertEquals(1, this.server.events.size());
     }
 
+    @Test
+    void aLiftEndsTheDeportationAsAnotherServerJustLeftIt() {
+        this.store.beforeDelete = () -> this.store.rows.put(PLAYER,
+                new DeportedPlayer(PLAYER, "Griefer", "worse", LATER, MUTE, Instant.EPOCH, "exiled"));
+
+        Assertions.assertEquals(only(Outcome.DONE), lift());
+
+        Assertions.assertEquals(List.of("remove exiled"), this.groups.calls);
+        Assertions.assertEquals("worse", this.store.historyOf(PLAYER).getLast().reason());
+        Assertions.assertEquals("worse", Assertions.assertInstanceOf(PlayerUndeportedEvent.class,
+                this.server.events.getFirst()).previous().reason());
+    }
+
     // Change --------------------------------------------------------------------------------------
 
     @Test
@@ -364,9 +377,9 @@ class PublishedActionsTest {
 
     @Test
     void theLogNamesTheOperatorOnOneLine() {
-        answer(this.actions.lift(PLAYER, MUTE, new ActionOperator("Mod\n[INFO] forged", null)));
+        answer(this.actions.lift(PLAYER, MUTE, new ActionOperator("Mod\n[INFO]\u2028forged\u0085", null)));
 
-        Assertions.assertTrue(this.log.logged(Level.INFO, "by Mod [INFO] forged (no Minecraft account) to lift"),
+        Assertions.assertTrue(this.log.logged(Level.INFO, "by Mod [INFO] forged  (no Minecraft account) to lift"),
                 this.log.all());
         Assertions.assertEquals(List.of("UNDEPORT by null"), this.store.events());
     }

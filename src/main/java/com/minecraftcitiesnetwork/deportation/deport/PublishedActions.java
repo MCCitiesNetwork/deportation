@@ -44,7 +44,7 @@ public final class PublishedActions implements DeportationActions {
                                                             @NotNull CompletableFuture<ActionResult> answer) {
         return answer.thenApply(result -> {
             // The name comes from elsewhere, and must not be able to forge a line.
-            String name = operator.name().replaceAll("\\p{Cntrl}", " ");
+            String name = operator.name().replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", " ");
             this.logger.info("Asked through the API by " + name + " ("
                     + (operator.minecraftId() == null ? "no Minecraft account" : operator.minecraftId()) + ") to "
                     + action + " the deportation of " + player + " with mute #" + muteId + ": " + result.outcome()
